@@ -420,6 +420,29 @@ mod tests {
     const TEST_TYPE_TWO: &str = "com.get-selected-text.test.item-two";
 
     #[test]
+    #[ignore = "requires a focused native copy fixture and CLIPLINGO_EXPECT_TEXT"]
+    fn native_copy_reads_current_selection_and_restores_clipboard() {
+        println!("permission: {:?}", crate::check_permissions());
+        let expected = std::env::var("CLIPLINGO_EXPECT_TEXT").expect("fixture selection text");
+        unsafe {
+            let pool = NSAutoreleasePool::new(nil);
+            let pasteboard = NSPasteboard::generalPasteboard(nil);
+            let original = crate::platform::macos_pasteboard_text::read_pasteboard_text_best_effort(
+                pasteboard,
+            );
+            let text = super::copy_selected_text_with_native_transaction(1000).unwrap();
+            assert_eq!(text, expected);
+            assert_eq!(
+                crate::platform::macos_pasteboard_text::read_pasteboard_text_best_effort(
+                    pasteboard
+                ),
+                original
+            );
+            pool.drain();
+        }
+    }
+
+    #[test]
     fn copy_keystroke_script_only_sends_command_c() {
         assert!(COPY_KEYSTROKE_SCRIPT.contains("keystroke \"c\""));
         assert!(!COPY_KEYSTROKE_SCRIPT.contains("the clipboard"));

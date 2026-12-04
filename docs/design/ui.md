@@ -43,3 +43,4 @@ Dev builds also forward web-view errors and a boot line to the `tauri dev` termi
 
 - `pnpm test:panel` runs Playwright against the dev mock with the installed Chrome channel. Covers draft translation, matching source/result typography, clear during a request, keyboard submission, empty-input editing, language changes, long text and reduced motion.
 - `cargo test --test native-input -- --ignored --nocapture captures_foreground_input` needs a foreground fixture and `CLIPLINGO_EXPECT_SOURCE`, `CLIPLINGO_EXPECT_TEXT`, `CLIPLINGO_EXPECT_CLIPBOARD`. Back up/restore the user's complete clipboard around the fixture; ordinary test runs skip this OS-dependent test.
+- macOS direct-copy fixture: `cargo test -p on-selected-text --lib -- --ignored --nocapture native_copy_reads_current_selection_and_restores_clipboard`, with `CLIPLINGO_EXPECT_TEXT` and the same clipboard-preserving foreground fixture. This tests native copy separately from AX.
