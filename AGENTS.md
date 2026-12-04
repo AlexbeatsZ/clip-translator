@@ -4,7 +4,7 @@ Build a cross-platform desktop translator (ClipLingo) for macOS and Windows. A s
 
 # Current State
 
-- Version 0.2.2, Tauri 2 + React 19 + TypeScript, Rust core. Repo: `AlexbeatsZ/clip-translator` (private).
+- Source version 0.2.3, Tauri 2 + React 19 + TypeScript, Rust core. Repo: `AlexbeatsZ/clip-translator` (private).
 - Implemented and verified on macOS (Apple Silicon, Xcode 26):
   - Menu-bar app (tray menu: 翻译 / 设置 / 退出), single instance, first run opens settings.
   - Global shortcut (default ⌥⇧T) → selection (AX, clipboard-preserving fallback) → clipboard image → clipboard text.
@@ -13,13 +13,17 @@ Build a cross-platform desktop translator (ClipLingo) for macOS and Windows. A s
   - DeepL (Free/Pro auto endpoint) and Google Cloud Translation; keys in Keychain / Credential Manager; connection test.
   - Keyless Yandex provider (unofficial mobile endpoint; needs a mobile User-Agent or it returns 403).
   - Settings UI rewritten from scratch (see `docs/design/ui.md`).
-- Release v0.2.2 (signed macOS .app/.dmg arm64 & Windows NSIS x64) is on GitHub Releases and installed locally.
-- Not yet verified: physical ⌥⇧T press on the release build, real DeepL/Google requests (no API key on the dev machine), Windows build/behaviour, multi-monitor/mixed DPI placement, outside-click dismissal in a real full-screen app.
+  - Result panel uses Material 3 tonal surfaces/progress and an editable original (same typography/color as the translation), clear, translate, and ⌘/Ctrl+Enter. Empty capture opens a manual editor; edited drafts ignore obsolete responses.
+  - Input capture finishes before showing the panel. macOS always tries AX first, then clipboard-preserving copy even after an empty AX result; Windows shows the panel with SWP_NOACTIVATE.
+- Installed baseline remains v0.2.2. Version 0.2.3 macOS arm64 .app/.dmg is built and signed; Windows x64 NSIS packaging and release publication are in progress. Installation needs the user’s confirmation under the global AGENTS installation rule.
+- Not yet verified: physical ⌥⇧T press on the release build, real DeepL/Google requests (no API key on the dev machine), multi-monitor/mixed DPI placement, outside-click dismissal in a real full-screen app.
 
 # Active Work
 
+- Finish Windows v0.2.3 release packaging, publish both platforms, then obtain installation approval.
+
 - End-to-end test with a real DeepL or Google key (text + image with actual translations).
-- Validate on Windows (OMEN / ROG): UIA selection, panel focus/hide behaviour, tray icon, NSIS bundle.
+- Basic native selected-text/empty-selection/clipboard preservation passed on Mac and OMEN (including a Windows custom clipboard format). Verify the installed release with a physical shortcut, real target apps, and on ROG after deployment.
 - Test the panel in a full-screen app and across displays with different scale factors.
 - Optional: autostart at login, translation history.
 
@@ -28,7 +32,7 @@ Build a cross-platform desktop translator (ClipLingo) for macOS and Windows. A s
 - `pnpm install` (lockfile: pnpm-lock.yaml).
 - UI preview without the desktop shell: `pnpm dev`, open `http://localhost:1420/?…` (mock scenarios in `docs/design/ui.md`).
 - Desktop dev: `pnpm tauri dev`. Web-view errors show up in that terminal as `[webview] …`.
-- Checks: `pnpm build` and `cd src-tauri && cargo fmt --check && cargo test`.
+- Checks: `pnpm build`, `pnpm test:panel` (installed Chrome channel), and `cd src-tauri && cargo fmt --check && cargo test && cargo test -p on-selected-text --lib`. Native foreground capture test instructions are in `docs/design/ui.md`.
 - Local-model tests: `cargo test --lib -- --ignored` (OCR, compose). Visual pipeline check: `CLIPLINGO_SAMPLE=in.png CLIPLINGO_OUT=out.png cargo test --lib -- --ignored ocr_and_compose --nocapture`.
 - Release (macOS): `pnpm tauri build` — signed with the fixed `Local Development Code Signing` identity (`bundle.macOS.signingIdentity`); verify with `codesign -d -r- <app>` (must contain `certificate leaf`).
 - Windows: build on OMEN (`pnpm tauri build --bundles nsis`, ~15 min cold). The NSIS installer defaults to `%LOCALAPPDATA%\ClipLingo`, which violates the layout spec; always install with `/S /D=%LOCALAPPDATA%\Programs\ClipLingo` (`/D` last, unquoted). OMEN and ROG have 0.2.2 installed there.
@@ -52,4 +56,4 @@ Build a cross-platform desktop translator (ClipLingo) for macOS and Windows. A s
 - `docs/design/product.md`: user-facing behavior and MVP scope.
 - `docs/design/architecture.md`: modules, native integrations, OCR and image reconstruction, provider boundaries.
 - `docs/design/ui.md`: settings window and result panel behaviour, mock preview.
-- `docs/log/2026-11.md`: dated implementation decisions and validation.
+- `docs/log/2026-11.md`, `docs/log/2026-12.md`: dated implementation decisions and validation.

@@ -609,13 +609,19 @@ fn process_shortcut(app: AppHandle) {
             *pending = None;
         }
         emit_progress(&app, request_id, "capture");
+
+        // Read the foreground application's selection before showing any ClipLingo UI.
+        // On Windows, showing even an unfocused tool window can change UIA focus.
+        let captured = tauri::async_runtime::spawn_blocking(input::capture_current_input).await;
+        if !is_latest(&app, request_id) {
+            return;
+        }
         if let Err(error) = overlay::show_result_panel(&app, !overlay::is_visible()) {
             eprintln!("[ClipLingo] failed to show result panel: {error}");
         }
 
         let preferences = settings::load(&app);
-        let captured = tauri::async_runtime::spawn_blocking(input::capture_current_input).await;
-        let result = match captured {
+        let mut result = match captured {
             Ok(Ok(payload)) if payload.kind == "text" => {
                 eprintln!(
                     "[ClipLingo] captured text from {} ({} chars)",
@@ -642,6 +648,15 @@ fn process_shortcut(app: AppHandle) {
                 format!("读取选区或剪贴板失败：{error}"),
             ),
         };
+
+        // An empty capture still opens an editor using the configured provider/languages.
+        result.provider.get_or_insert(preferences.provider.clone());
+        result
+            .source_language
+            .get_or_insert(preferences.source_language.clone());
+        result
+            .target_language
+            .get_or_insert(preferences.target_language.clone());
 
         if !is_latest(&app, request_id) {
             eprintln!("[ClipLingo] dropping stale result #{request_id}");

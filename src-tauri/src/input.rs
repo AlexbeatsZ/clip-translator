@@ -1,13 +1,17 @@
-use std::io::Cursor;
+use std::{io::Cursor, sync::Mutex};
 
 use arboard::Clipboard;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use image::{DynamicImage, ImageFormat, RgbaImage};
 use on_selected_text::{
-    GetTextError, GetTextOptions, PermissionStatus, check_permissions,
+    GetTextError, GetTextOptions, PermissionStatus, SelectionResult, check_permissions,
     get_selected_text_with_options,
 };
 use serde::Serialize;
+
+// Copy fallbacks temporarily own the clipboard. Keep concurrent invocations from
+// mistaking another request's temporary contents for the user's clipboard.
+static CAPTURE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -31,7 +35,20 @@ pub struct InputPayload {
 }
 
 pub fn capture_current_input() -> Result<InputPayload, String> {
-    match get_selected_text_with_options(GetTextOptions::default().with_bounds()) {
+    let _capture = CAPTURE_LOCK
+        .lock()
+        .map_err(|_| "读取选区任务异常，请重试".to_string())?;
+    resolve_input(
+        || get_selected_text_with_options(GetTextOptions::default().with_bounds()),
+        capture_clipboard_input,
+    )
+}
+
+fn resolve_input(
+    selection: impl FnOnce() -> Result<SelectionResult, GetTextError>,
+    clipboard: impl FnOnce() -> Result<InputPayload, String>,
+) -> Result<InputPayload, String> {
+    match selection() {
         Ok(selection) if !selection.text.trim().is_empty() => {
             let bounds = selection.bounds.map(|rect| SelectionBounds {
                 x: rect.x,
@@ -50,12 +67,17 @@ pub fn capture_current_input() -> Result<InputPayload, String> {
             });
         }
         Ok(_) | Err(GetTextError::NoTextSelected) => {}
-        Err(_) => {
+        Err(error) => {
             // Selection access can be unavailable in some applications. The clipboard path
             // remains useful and must still be attempted; the selection error is not fatal.
+            eprintln!("[ClipLingo] selected-text acquisition unavailable: {error}");
         }
     }
 
+    clipboard()
+}
+
+fn capture_clipboard_input() -> Result<InputPayload, String> {
     let mut clipboard = Clipboard::new().map_err(|error| format!("无法读取系统剪贴板：{error}"))?;
 
     // Screenshot workflows should prefer image data when a clipboard item exposes both
@@ -129,7 +151,47 @@ pub fn selection_permission_status() -> serde_json::Value {
 
 #[cfg(test)]
 mod tests {
-    use super::SelectionBounds;
+    use super::{InputPayload, SelectionBounds, resolve_input};
+    use on_selected_text::{GetTextError, SelectionResult};
+
+    #[test]
+    fn selected_text_wins_without_reading_clipboard() {
+        let input = resolve_input(
+            || Ok(SelectionResult::new("selected text")),
+            || panic!("clipboard must not be read when a selection exists"),
+        )
+        .unwrap();
+        assert_eq!(input.source, "selection");
+        assert_eq!(input.text.as_deref(), Some("selected text"));
+    }
+
+    #[test]
+    fn empty_or_unavailable_selection_falls_back_to_clipboard() {
+        for selection in [
+            Ok(SelectionResult::new("")),
+            Ok(SelectionResult::new(" \n\t")),
+            Err(GetTextError::NoTextSelected),
+            Err(GetTextError::FallbackFailed("unsupported control".into())),
+        ] {
+            let input = resolve_input(
+                || selection,
+                || {
+                    Ok(InputPayload {
+                        kind: "text".into(),
+                        source: "clipboard".into(),
+                        text: Some("clipboard text".into()),
+                        image_data_url: None,
+                        width: None,
+                        height: None,
+                        bounds: None,
+                    })
+                },
+            )
+            .unwrap();
+            assert_eq!(input.source, "clipboard");
+            assert_eq!(input.text.as_deref(), Some("clipboard text"));
+        }
+    }
 
     #[test]
     fn selection_bounds_keep_fractional_screen_coordinates() {

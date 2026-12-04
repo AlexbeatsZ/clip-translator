@@ -161,7 +161,32 @@ pub fn show_result_panel<R: Runtime>(app: &AppHandle<R>, reposition: bool) -> Re
             .map_err(|error| format!("无法在主线程显示翻译浮窗：{error}"))?;
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        use windows::Win32::{
+            Foundation::HWND,
+            UI::WindowsAndMessaging::{
+                HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos,
+            },
+        };
+        let hwnd = window.hwnd().map_err(|error| error.to_string())?;
+        // Keep the source app active, including when a second shortcut is pressed
+        // while the result panel is already visible.
+        unsafe {
+            SetWindowPos(
+                HWND(hwnd.0 as _),
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+            )
+        }
+        .map_err(|error| format!("显示翻译浮窗失败：{error}"))?;
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         window
             .set_always_on_top(true)

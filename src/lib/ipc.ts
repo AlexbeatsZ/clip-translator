@@ -60,8 +60,8 @@ export const api = {
   copyImage: (imageDataUrl: string) => call<void>("copy_image", { imageDataUrl }),
   saveImage: (imageDataUrl: string) => call<string>("save_image", { imageDataUrl }),
   revealPath: (path: string) => call<void>("reveal_path", { path }),
-  translateText: (text: string, targetLanguage: string, sourceLanguage?: string) =>
-    call<string>("translate_text", { text, targetLanguage, sourceLanguage }),
+  translateText: (text: string, targetLanguage: string, sourceLanguage?: string, provider?: ProviderId) =>
+    call<string>("translate_text", { text, targetLanguage, sourceLanguage, provider }),
 
   openUrl: async (url: string) => {
     if (isTauri) return tauriOpenUrl(url);

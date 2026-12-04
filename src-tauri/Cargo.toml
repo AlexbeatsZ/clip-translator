@@ -1,6 +1,6 @@
 [package]
 name = "clip-translator"
-version = "0.2.2"
+version = "0.2.3"
 description = "A cross-platform clipboard-first desktop translator"
 authors = ["ClipLingo contributors"]
 edition = "2024"
@@ -56,3 +56,6 @@ macos-accessibility-client = "0.0.1"
 
 [patch.crates-io]
 on-selected-text = { path = "vendor/on-selected-text" }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.58", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }

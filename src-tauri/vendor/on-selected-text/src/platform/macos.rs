@@ -1,4 +1,4 @@
-use std::{num::NonZeroUsize, thread, time::Duration};
+use std::{thread, time::Duration};
 
 use accessibility_ng::{AXAttribute, AXUIElement, AXValue, Error as AccessibilityError};
 use accessibility_sys_ng::{
@@ -11,22 +11,12 @@ use core_foundation::{
     string::CFString,
 };
 use core_graphics_types::geometry::CGRect;
-use lru::LruCache;
-use parking_lot::Mutex;
 
 use crate::{GetTextError, GetTextOptions, PermissionStatus, ScreenRect, SelectionResult};
-
-static GET_SELECTED_TEXT_METHOD: Mutex<Option<LruCache<String, ProviderKind>>> = Mutex::new(None);
 
 const AX_MANUAL_ACCESSIBILITY_ATTRIBUTE: &str = "AXManualAccessibility";
 const AX_FOCUSED_ELEMENT_RETRIES: usize = 2;
 const AX_FOCUSED_ELEMENT_RETRY_DELAY: Duration = Duration::from_millis(50);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ProviderKind {
-    A11y,
-    Clipboard,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct SelectedTextRange {
@@ -43,34 +33,35 @@ impl SelectedTextRange {
     }
 }
 
-/// macOS 平台入口，保留“按应用缓存最优策略”的旧行为。
+/// Always query the current AX selection before trying a clipboard-preserving copy.
+/// A cached copy strategy can hide a working AX selection in another window/tab.
 pub(crate) fn get_selected_text_with_options(
     opts: &GetTextOptions,
 ) -> Result<SelectionResult, GetTextError> {
-    ensure_cache();
-
     let app_name = active_app_name()?;
-    if let Some(result) = try_cached_provider(&app_name, opts) {
-        return result;
-    }
+    resolve_selection(
+        try_a11y_provider(&app_name, opts),
+        opts.allow_clipboard_fallback,
+        || try_clipboard_provider(opts),
+    )
+}
 
-    match try_a11y_provider(&app_name, opts) {
-        Ok(result) => {
-            cache_provider(app_name, ProviderKind::A11y);
-            Ok(result)
-        }
-        Err(GetTextError::NoTextSelected) => Err(GetTextError::NoTextSelected),
-        Err(a11y_error) => {
-            if !opts.allow_clipboard_fallback {
-                return Err(a11y_error);
-            }
-
-            match try_clipboard_provider(opts) {
-                Ok(result) => {
-                    cache_provider(app_name, ProviderKind::Clipboard);
-                    Ok(result)
-                }
-                Err(clipboard_error) => Err(merge_provider_errors(a11y_error, clipboard_error)),
+fn resolve_selection(
+    native: Result<SelectionResult, GetTextError>,
+    allow_clipboard_fallback: bool,
+    copy_selection: impl FnOnce() -> Result<SelectionResult, GetTextError>,
+) -> Result<SelectionResult, GetTextError> {
+    match native {
+        Ok(result) if !result.text.is_empty() => Ok(result),
+        result if !allow_clipboard_fallback => result,
+        result => {
+            // Some web views expose an empty focused AX range even while page text
+            // is selected. Only the copy transaction can confirm that case.
+            let native_error = result.err().unwrap_or(GetTextError::NoTextSelected);
+            match copy_selection() {
+                Ok(result) => Ok(result),
+                Err(GetTextError::NoTextSelected) => Err(GetTextError::NoTextSelected),
+                Err(copy_error) => Err(merge_provider_errors(native_error, copy_error)),
             }
         }
     }
@@ -90,16 +81,6 @@ pub(crate) fn check_permissions() -> PermissionStatus {
     }
 }
 
-/// 初始化按应用缓存。
-fn ensure_cache() {
-    let mut cache = GET_SELECTED_TEXT_METHOD.lock();
-    if cache.is_none() {
-        *cache = Some(LruCache::new(
-            NonZeroUsize::new(100).expect("cache capacity is non-zero"),
-        ));
-    }
-}
-
 /// 获取当前活跃应用名称，用于复用历史最优策略。
 fn active_app_name() -> Result<String, GetTextError> {
     // Vendored patch (ClipLingo): the upstream crate used active-win-pos-rs, whose
@@ -110,37 +91,6 @@ fn active_app_name() -> Result<String, GetTextError> {
         .and_then(|app| app.localizedName())
         .map(|name| name.to_string())
         .ok_or_else(|| GetTextError::fallback_failed("frontmost application lookup failed"))
-}
-
-/// 优先尝试缓存过的 provider；失败时返回 None，让完整链路重新判断。
-fn try_cached_provider(
-    app_name: &str,
-    opts: &GetTextOptions,
-) -> Option<Result<SelectionResult, GetTextError>> {
-    let cached = {
-        let mut cache = GET_SELECTED_TEXT_METHOD.lock();
-        cache.as_mut()?.get(app_name).copied()
-    }?;
-
-    let result = match cached {
-        ProviderKind::A11y => try_a11y_provider(app_name, opts),
-        ProviderKind::Clipboard if opts.allow_clipboard_fallback => try_clipboard_provider(opts),
-        ProviderKind::Clipboard => Err(GetTextError::FallbackDisabled),
-    };
-
-    match result {
-        Ok(result) if !result.text.is_empty() => Some(Ok(result)),
-        Ok(_) => Some(Err(GetTextError::NoTextSelected)),
-        Err(_) => None,
-    }
-}
-
-/// 记录某个应用可用的 provider。
-fn cache_provider(app_name: String, provider: ProviderKind) {
-    let mut cache = GET_SELECTED_TEXT_METHOD.lock();
-    if let Some(cache) = cache.as_mut() {
-        cache.put(app_name, provider);
-    }
 }
 
 /// 通过 macOS A11y API 直接读取选中文本。
@@ -375,23 +325,15 @@ fn classify_ax_selection(
     range: Option<SelectedTextRange>,
     text: Option<String>,
 ) -> Result<SelectionResult, GetTextError> {
-    if let Some(range) = range {
-        if range.length <= 0 {
-            return Err(GetTextError::NoTextSelected);
-        }
-
-        return match text.filter(|value| !value.is_empty()) {
-            Some(text) => Ok(SelectionResult::new(text)),
-            None => Err(GetTextError::fallback_failed(
-                "AXSelectedTextRange indicates a non-empty selection but AXSelectedText is empty",
-            )),
-        };
+    // AXSelectedText is authoritative when present, even if an application
+    // reports a stale/zero range for the focused element.
+    if let Some(text) = text.filter(|value| !value.is_empty()) {
+        return Ok(SelectionResult::new(text));
     }
-
-    match text.filter(|value| !value.is_empty()) {
-        Some(text) => Ok(SelectionResult::new(text)),
-        None => Err(GetTextError::fallback_failed(
-            "AXSelectedTextRange is unavailable and AXSelectedText is empty",
+    match range {
+        Some(range) if range.length <= 0 => Err(GetTextError::NoTextSelected),
+        _ => Err(GetTextError::fallback_failed(
+            "AX selection text is unavailable; try copying the selection",
         )),
     }
 }
@@ -415,12 +357,50 @@ fn merge_provider_errors(a11y_error: GetTextError, clipboard_error: GetTextError
 mod tests {
     use super::{
         cg_rect_to_screen_rect, classify_ax_selection, is_likely_chromium_accessibility_host,
-        is_retryable_focused_element_ax_error_code, should_retry_with_manual_accessibility,
-        SelectedTextRange,
+        is_retryable_focused_element_ax_error_code, resolve_selection,
+        should_retry_with_manual_accessibility, SelectedTextRange,
     };
     use crate::{GetTextError, ScreenRect};
     use accessibility_sys_ng::{kAXErrorCannotComplete, kAXErrorNoValue};
     use core_graphics_types::geometry::{CGPoint, CGRect, CGSize};
+
+    #[test]
+    fn empty_ax_selection_still_tries_copy_before_clipboard_fallback() {
+        let result = resolve_selection(Err(GetTextError::NoTextSelected), true, || {
+            Ok(crate::SelectionResult::new("selected in web content"))
+        })
+        .unwrap();
+        assert_eq!(result.text, "selected in web content");
+    }
+
+    #[test]
+    fn native_selection_does_not_copy_and_disabled_fallback_stays_disabled() {
+        let result = resolve_selection(Ok(crate::SelectionResult::new("native")), true, || {
+            panic!("AX selection must win")
+        })
+        .unwrap();
+        assert_eq!(result.text, "native");
+        assert_eq!(
+            resolve_selection(Err(GetTextError::NoTextSelected), false, || panic!(
+                "copy fallback is disabled"
+            ))
+            .unwrap_err(),
+            GetTextError::NoTextSelected
+        );
+    }
+
+    #[test]
+    fn non_empty_ax_text_wins_over_a_stale_zero_range() {
+        let result = classify_ax_selection(
+            Some(SelectedTextRange {
+                location: 0,
+                length: 0,
+            }),
+            Some("selected".into()),
+        )
+        .unwrap();
+        assert_eq!(result.text, "selected");
+    }
 
     #[test]
     fn focused_element_retry_handles_transient_ax_errors() {

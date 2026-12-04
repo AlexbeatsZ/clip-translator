@@ -21,10 +21,14 @@ Read this before changing `src/` (settings window, result panel) or `src-tauri/s
 - Opens next to the mouse cursor on the cursor's monitor, flips above the cursor near the bottom edge, and is clamped to the work area.
 - Sizes itself to content: the web view measures its natural height and calls `fit_result_panel`; the backend keeps the top-left corner and re-clamps to the screen. Text results are 420pt wide; image results follow the image's point width (400–720pt).
 - Never takes focus when shown (macOS non-activating `NSPanel`, joins full-screen Spaces). Closes on Esc (once focused), the × button, or any click in another app (global mouse-down monitor; does not need Accessibility). The pin button keeps it open.
-- States: loading (stage text + image pipeline progress track + skeleton), text result, image result, error. Each request carries a `requestId`; stale progress/results are ignored on both sides.
-- Text result: source (clamped to 4 lines, expandable) → language route with a target-language switch that re-translates in place → translation (15px) → footer with provider name, 复制原文 (ghost) and 复制译文 (primary).
+- States: loading (Material 3 circular/indeterminate linear progress + optional image pipeline track), editable text result, image result, error. Each request carries a `requestId`; stale progress/results are ignored on both sides.
+- Text result: editable 原文 textarea → language route + filled 翻译 button → translation → footer with provider name, 复制原文 (text) and 复制译文 (filled). Source and translation share the same 15px system font, weight, line-height and on-surface color. Source grows to 240px and then scrolls internally.
+- Clear source with the trailing 清空原文 icon; also clear the old translation/error, cancel its pending UI update, and focus the textarea. Keep empty translation disabled. Enter inserts a newline; ⌘/Ctrl+Enter submits except during IME composition.
+- Translate and language changes use the current edited draft through `translate_text`; retry also uses that draft, without recapturing the clipboard. Editing/clearing during a request invalidates its result. Allow editing while loading and never replace the editor with a loading screen.
+- An empty selection + empty clipboard opens the same editor with the saved provider/languages, so manual translation is available without copying anything.
+- Panel styling follows Material 3: tonal surfaces, purple primary, 16px content shapes, pill buttons, circular icon state layers, light/dark tokens, and eased indeterminate progress. Honor prefers-reduced-motion. Keep these tokens scoped to the result panel.
 - Image result: segmented 译图 / 原图 / 文字; actions 复制译图, 保存 (to Downloads, with 显示 link). If translation fails the OCR text is still viewable and copyable. If reconstruction fails the result falls back to text with a notice.
-- Errors carry an `errorCode`: `missing-key` offers "配置 … 密钥" (opens settings), `no-input` explains what to select/copy, others offer 重试.
+- Errors carry an `errorCode`: `missing-key` offers "配置 … 密钥" (opens settings), `no-input` opens the manual editor, others offer 重试.
 
 ## Previewing the UI without the desktop shell
 
@@ -34,3 +38,8 @@ Read this before changing `src/` (settings window, result panel) or `src-tauri/s
 - Panel: `?view=result&mock=text|long|image|ocr|loading|missing-key|no-input`.
 
 Dev builds also forward web-view errors and a boot line to the `tauri dev` terminal as `[webview] …` (see `src/main.tsx`, `vite.config.ts`).
+
+## Regression checks
+
+- `pnpm test:panel` runs Playwright against the dev mock with the installed Chrome channel. Covers draft translation, matching source/result typography, clear during a request, keyboard submission, empty-input editing, language changes, long text and reduced motion.
+- `cargo test --test native-input -- --ignored --nocapture captures_foreground_input` needs a foreground fixture and `CLIPLINGO_EXPECT_SOURCE`, `CLIPLINGO_EXPECT_TEXT`, `CLIPLINGO_EXPECT_CLIPBOARD`. Back up/restore the user's complete clipboard around the fixture; ordinary test runs skip this OS-dependent test.

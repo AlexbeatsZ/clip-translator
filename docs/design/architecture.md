@@ -21,10 +21,16 @@ This keeps the shared product logic in one codebase while allowing native handli
 
 ## Native platform behavior
 
+### Input capture ordering (both platforms)
+
+- Finish selected-text acquisition (including a clipboard-preserving copy fallback) before showing the result panel. Showing a window before capture can change the source application's focus/selection.
+- Serialize capture requests so another invocation cannot read a temporary clipboard marker or snapshot. Drop stale captures before showing a panel.
+- Non-whitespace selected text wins without reading clipboard text or images. Only an empty or unavailable selection reaches the original clipboard image/text path.
+
 ### macOS
 
 - Selection comes from `on-selected-text` (AX first, then an NSPasteboard-transaction copy fallback that snapshots and restores every pasteboard item). It is vendored under `src-tauri/vendor/on-selected-text` and patched via `[patch.crates-io]`: upstream's `active-win-pos-rs` → `appkit-nsworkspace-bindings` uses bindgen 0.68, whose build script segfaults with the Xcode 26 SDK. The patch reads the frontmost app name from `NSWorkspace` instead.
-- Query selection through Accessibility APIs when available.
+- Always query the current selection through Accessibility APIs first. Do not cache a copy-first strategy by application: different windows and tabs expose different AX trees. A non-empty AXSelectedText takes precedence even when AXSelectedTextRange is stale/zero. An empty AX result still tries the native copy transaction, because a focused control can report no range while web content has a selection.
 - Use a clipboard-preserving copy fallback only when required and permitted.
 - Present results through an AppKit panel configured for the active full-screen Space (`fullScreenAuxiliary`) and non-activating behavior where possible. Outside clicks are detected with an `NSEvent` global mouse-down monitor.
 - The app runs as a menu-bar utility: `Accessory` activation policy while settings are closed.
@@ -34,7 +40,7 @@ This keeps the shared product logic in one codebase while allowing native handli
 
 - Query selected text through UI Automation TextPattern where supported.
 - Use a clipboard-preserving copy fallback for applications that do not expose selection through UI Automation.
-- Present results in a topmost tool window without taking focus unnecessarily; it hides on focus loss (after the user has clicked into it) unless pinned.
+- Present results with native `SetWindowPos(SWP_NOACTIVATE | SWP_SHOWWINDOW)` in a topmost tool window, keeping the source app active when the panel opens or updates; it hides on focus loss (after the user has clicked into it) unless pinned.
 
 ## OCR strategy
 

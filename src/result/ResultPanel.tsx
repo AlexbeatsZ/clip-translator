@@ -7,6 +7,7 @@ import {
   Download,
   FileText,
   Image as ImageIcon,
+  Languages,
   Pin,
   RotateCw,
   Settings,
@@ -31,6 +32,7 @@ type View =
 export function ResultPanel() {
   const [view, setView] = useState<View>({ state: "idle" });
   const [pinned, setPinned] = useState(false);
+  const [manual, setManual] = useState(false);
   const latestRequest = useRef(0);
 
   useEffect(() => {
@@ -48,6 +50,7 @@ export function ResultPanel() {
     const unlistenResult = events.result((result) => {
       if (result.requestId < latestRequest.current) return;
       latestRequest.current = result.requestId;
+      setManual(false);
       setView({ state: "done", result });
     });
     // The panel web view may load after the first result was produced.
@@ -90,7 +93,7 @@ export function ResultPanel() {
   return (
     <div className="panel" ref={frameRef}>
       <header className="panel-bar" data-tauri-drag-region>
-        <SourceChip view={view} />
+        <SourceChip view={view} manual={manual} />
         <span className="bar-spacer" data-tauri-drag-region />
         <button type="button" className="icon-btn" aria-pressed={pinned} title={pinned ? "取消固定" : "固定浮窗（点击外部不关闭）"} aria-label="固定浮窗" onClick={togglePin}>
           <Pin size={14} />
@@ -102,7 +105,7 @@ export function ResultPanel() {
       <div className="panel-scroll">
         <div className="panel-content" data-measure>
           {view.state === "done" ? (
-            <ResultView key={view.result.requestId} result={view.result} />
+            <ResultView key={view.result.requestId} result={view.result} onEdit={() => setManual(true)} />
           ) : (
             <LoadingView stage={view.state === "loading" ? view.stage : "capture"} image={view.state === "loading" && view.image} />
           )}
@@ -151,12 +154,14 @@ function imagePanelWidth(result: TranslationResult) {
   return Math.round(Math.min(720, Math.max(400, natural)));
 }
 
-function SourceChip({ view }: { view: View }) {
+function SourceChip({ view, manual }: { view: View; manual: boolean }) {
   let icon: ReactNode = <TextCursorInput size={13} />;
   let label = "正在读取";
   if (view.state === "done") {
     const { result } = view;
-    if (result.kind === "image") {
+    if (manual || result.errorCode === "no-input") {
+      label = "手动输入";
+    } else if (result.kind === "image") {
       icon = <ImageIcon size={13} />;
       label = "剪贴板图片";
     } else if (result.kind === "error") {
@@ -191,7 +196,7 @@ function LoadingView({ stage, image: imageFlow }: { stage: ProgressStage; image:
   return (
     <div className="loading" role="status" aria-live="polite">
       <div className="loading-label">
-        <span className="spinner" />
+        <CircularProgress />
         <span>{STAGE_LABEL[stage]}</span>
       </div>
       {imageFlow && (
@@ -202,19 +207,28 @@ function LoadingView({ stage, image: imageFlow }: { stage: ProgressStage; image:
           })}
         </ol>
       )}
-      <div className="skeleton">
-        <span style={{ width: "92%" }} />
-        <span style={{ width: "78%" }} />
-        <span style={{ width: "54%" }} />
-      </div>
+      <LinearProgress />
     </div>
   );
 }
 
-function ResultView({ result }: { result: TranslationResult }) {
-  if (result.kind === "error") return <ErrorView result={result} />;
+function CircularProgress({ small = false }: { small?: boolean }) {
+  return (
+    <svg className={`md3-circular ${small ? "small" : ""}`} viewBox="0 0 40 40" aria-hidden="true">
+      <circle className="md3-circular-track" cx="20" cy="20" r="16" />
+      <circle className="md3-circular-active" cx="20" cy="20" r="16" />
+    </svg>
+  );
+}
+
+function LinearProgress() {
+  return <div className="md3-linear" role="progressbar" aria-label="正在翻译"><span /><span /></div>;
+}
+
+function ResultView({ result, onEdit }: { result: TranslationResult; onEdit: () => void }) {
+  if (result.kind === "error" && result.errorCode !== "no-input") return <ErrorView result={result} />;
   if (result.kind === "image") return <ImageResult result={result} />;
-  return <TextResult result={result} />;
+  return <TextResult result={result} onEdit={onEdit} />;
 }
 
 function ErrorView({ result }: { result: TranslationResult }) {
@@ -229,7 +243,7 @@ function ErrorView({ result }: { result: TranslationResult }) {
   );
 }
 
-function ErrorActions({ result }: { result: TranslationResult }) {
+function ErrorActions({ result, onRetry }: { result: TranslationResult; onRetry?: () => void }) {
   if (result.errorCode === "missing-key") {
     return (
       <button type="button" className="btn btn-primary btn-sm" onClick={() => void api.openSettings()}>
@@ -238,7 +252,7 @@ function ErrorActions({ result }: { result: TranslationResult }) {
     );
   }
   return (
-    <button type="button" className="btn btn-sm" onClick={() => void api.triggerTranslation()}>
+    <button type="button" className="btn btn-sm" onClick={onRetry ?? (() => void api.triggerTranslation())}>
       <RotateCw size={12} /> 重试
     </button>
   );
@@ -264,61 +278,111 @@ function useCopy() {
   return { copied, error, run };
 }
 
-function TextResult({ result }: { result: TranslationResult }) {
+function TextResult({ result, onEdit }: { result: TranslationResult; onEdit: () => void }) {
   const [target, setTarget] = useState(result.targetLanguage ?? "zh");
+  const [sourceText, setSourceText] = useState(result.sourceText ?? "");
   const [translated, setTranslated] = useState(result.translatedText ?? "");
-  const [error, setError] = useState(result.error ?? "");
+  const [error, setError] = useState(result.errorCode === "no-input" ? "" : result.error ?? "");
   const [busy, setBusy] = useState(false);
-  const [expanded, setExpanded] = useState(false);
+  const request = useRef(0);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const { copied, error: copyError, run } = useCopy();
-  const sourceText = result.sourceText ?? "";
-  const longSource = sourceText.length > 220 || sourceText.split("\n").length > 4;
 
-  const retranslate = async (language: string) => {
+  useEffect(() => () => { request.current += 1; }, []);
+  useLayoutEffect(() => {
+    const input = inputRef.current;
+    if (!input) return;
+    input.style.height = "auto";
+    input.style.height = `${Math.min(240, Math.max(80, input.scrollHeight))}px`;
+  }, [sourceText]);
+
+  const updateSource = (text: string) => {
+    request.current += 1;
+    setSourceText(text);
+    setTranslated("");
+    setError("");
+    setBusy(false);
+    onEdit();
+  };
+
+  const retranslate = async (language = target) => {
     setTarget(language);
+    if (!sourceText.trim()) return;
+    const id = ++request.current;
     setBusy(true);
+    setTranslated("");
     setError("");
     try {
-      setTranslated(await api.translateText(sourceText, language, result.sourceLanguage ?? undefined));
+      const text = await api.translateText(sourceText, language, result.sourceLanguage ?? undefined, result.provider ?? undefined);
+      if (id === request.current) setTranslated(text);
     } catch (err) {
-      setError(errorMessage(err));
+      if (id === request.current) setError(errorMessage(err));
     } finally {
-      setBusy(false);
+      if (id === request.current) setBusy(false);
     }
   };
 
   return (
     <div className="text-result">
-      <div className={`source-text selectable ${longSource && !expanded ? "clamped" : ""}`}>{sourceText}</div>
-      {longSource && (
-        <button type="button" className="link-btn" onClick={() => setExpanded((value) => !value)}>
-          {expanded ? "收起原文" : "展开原文"}
-        </button>
-      )}
+      <div className="source-editor">
+        <div className="editor-label-row">
+          <label htmlFor="source-input">原文</label>
+          <span className="bar-spacer" />
+          <button type="button" className="icon-btn clear-source" aria-label="清空原文" title="清空原文" disabled={!sourceText} onClick={() => { updateSource(""); inputRef.current?.focus(); }}>
+            <X size={16} />
+          </button>
+        </div>
+        <textarea
+          id="source-input"
+          ref={inputRef}
+          className="source-text selectable"
+          aria-label="原文"
+          placeholder="输入或粘贴要翻译的文字"
+          value={sourceText}
+          spellCheck={false}
+          onChange={(event) => updateSource(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void retranslate();
+            }
+          }}
+        />
+      </div>
 
-      <div className="translation-block">
+      <div className="editor-actions">
         <div className="lang-row">
           <span className="lang-from">{languageLabel(result.sourceLanguage ?? AUTO_DETECT.code)}</span>
           <span className="lang-arrow">→</span>
           <span className="lang-select">
-            <select aria-label="目标语言" value={target} disabled={busy} onChange={(event) => void retranslate(event.target.value)}>
-              {LANGUAGES.map((language) => (
-                <option key={language.code} value={language.code}>
-                  {language.label}
-                </option>
-              ))}
+            <select aria-label="目标语言" value={target} onChange={(event) => void retranslate(event.target.value)}>
+              {LANGUAGES.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}
             </select>
-            <ChevronDown size={11} aria-hidden="true" />
+            <ChevronDown size={12} aria-hidden="true" />
           </span>
-          {busy && <span className="spinner small" />}
         </div>
-        {error ? (
-          <div className="inline-error">
-            <p>{error}</p>
-            <ErrorActions result={{ ...result, errorCode: result.errorCode ?? "provider" }} />
+        <button type="button" className="btn btn-primary translate-submit" disabled={!sourceText.trim() || busy} onClick={() => void retranslate()} title="翻译（⌘/Ctrl+Enter）">
+          {busy ? <CircularProgress small /> : <Languages size={17} />}
+          {busy ? "翻译中" : "翻译"}
+        </button>
+      </div>
+
+      <div className="translation-block" aria-busy={busy}>
+        <div className="translation-label">译文</div>
+        {busy ? (
+          <div className="translation-loading" role="status" aria-live="polite">
+            <LinearProgress />
+            <span>正在翻译…</span>
           </div>
+        ) : error ? (
+          <div className="inline-error" role="alert">
+            <p>{error}</p>
+            <ErrorActions result={{ ...result, errorCode: result.errorCode === "missing-key" ? "missing-key" : "provider" }} onRetry={() => void retranslate()} />
+          </div>
+        ) : translated ? (
+          <div className="translated-text selectable" aria-live="polite">{translated}</div>
         ) : (
-          <div className={`translated-text selectable ${busy ? "stale" : ""}`}>{translated}</div>
+          <div className="translation-placeholder">输入文字后，点击翻译</div>
         )}
       </div>
 
@@ -326,16 +390,14 @@ function TextResult({ result }: { result: TranslationResult }) {
         <span className="provider-tag">{providerMeta(result.provider).shortName}</span>
         {copyError && <span className="foot-error">{copyError}</span>}
         <span className="bar-spacer" />
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => void run("source", () => api.copyText(sourceText))}>
-          {copied === "source" ? <Check size={12} /> : <Copy size={12} />}
+        <button type="button" className="btn btn-ghost btn-sm" disabled={!sourceText} onClick={() => void run("source", () => api.copyText(sourceText))}>
+          {copied === "source" ? <Check size={14} /> : <Copy size={14} />}
           {copied === "source" ? "已复制" : "原文"}
         </button>
-        {!error && (
-          <button type="button" className="btn btn-primary btn-sm" disabled={!translated || busy} onClick={() => void run("translation", () => api.copyText(translated))}>
-            {copied === "translation" ? <Check size={12} /> : <Copy size={12} />}
-            {copied === "translation" ? "已复制" : "复制译文"}
-          </button>
-        )}
+        <button type="button" className="btn btn-primary btn-sm" disabled={!translated || busy} onClick={() => void run("translation", () => api.copyText(translated))}>
+          {copied === "translation" ? <Check size={14} /> : <Copy size={14} />}
+          {copied === "translation" ? "已复制" : "复制译文"}
+        </button>
       </footer>
     </div>
   );
