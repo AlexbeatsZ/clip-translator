@@ -15,15 +15,15 @@ Build a cross-platform desktop translator (ClipLingo) for macOS and Windows. A s
   - Settings UI rewritten from scratch (see `docs/design/ui.md`).
   - Result panel uses Material 3 tonal surfaces/progress and an editable original (same typography/color as the translation), clear, translate, and ⌘/Ctrl+Enter. Empty capture opens a manual editor; edited drafts ignore obsolete responses.
   - Input capture finishes before showing the panel. macOS always tries AX first, then clipboard-preserving copy even after an empty AX result; Windows shows the panel with SWP_NOACTIVATE.
-- Installed baseline remains v0.2.2. Version 0.2.3 macOS arm64 .app/.dmg is built and signed; Windows x64 NSIS packaging and release publication are in progress. Installation needs the user’s confirmation under the global AGENTS installation rule.
+- Release v0.2.3 is published with a signed macOS arm64 .dmg and Windows x64 NSIS installer. macOS fixed signing identifier/certificate leaf verified. Installed baseline remains v0.2.2; covering existing installations needs the user’s confirmation under the global AGENTS installation rule.
 - Not yet verified: physical ⌥⇧T press on the release build, real DeepL/Google requests (no API key on the dev machine), multi-monitor/mixed DPI placement, outside-click dismissal in a real full-screen app.
 
 # Active Work
 
-- Finish Windows v0.2.3 release packaging, publish both platforms, then obtain installation approval.
+- Obtain installation approval for v0.2.3, then update existing Mac/OMEN/ROG installs while preserving settings, keys and shortcuts.
 
 - End-to-end test with a real DeepL or Google key (text + image with actual translations).
-- Basic native selected-text/empty-selection/clipboard preservation passed on Mac and OMEN (including a Windows custom clipboard format). Verify the installed release with a physical shortcut, real target apps, and on ROG after deployment.
+- Native selected-text/empty-selection/clipboard preservation passed on Mac and OMEN (including a Windows custom clipboard format). Direct macOS copy fallback passed separately. The Windows release executable `--translate` also passed both input cases and kept the source HWND foreground. Playwright 4/4 passed on both hosts. Verify the installed release with a physical shortcut, real target apps, and on ROG after deployment.
 - Test the panel in a full-screen app and across displays with different scale factors.
 - Optional: autostart at login, translation history.
 
