@@ -15,15 +15,13 @@ Build a cross-platform desktop translator (ClipLingo) for macOS and Windows. A s
   - Settings UI rewritten from scratch (see `docs/design/ui.md`).
   - Result panel uses Material 3 tonal surfaces/progress and an editable original (same typography/color as the translation), clear, translate, and ⌘/Ctrl+Enter. Empty capture opens a manual editor; edited drafts ignore obsolete responses.
   - Input capture finishes before showing the panel. macOS always tries AX first, then clipboard-preserving copy even after an empty AX result; Windows shows the panel with SWP_NOACTIVATE.
-- Release v0.2.3 is published with a signed macOS arm64 .dmg and Windows x64 NSIS installer. macOS fixed signing identifier/certificate leaf verified. Installed baseline remains v0.2.2; covering existing installations needs the user’s confirmation under the global AGENTS installation rule.
+- Release v0.2.3 is published with a signed macOS arm64 .dmg and Windows x64 NSIS installer. macOS fixed signing identifier/certificate leaf verified. After explicit user approval on 2026-12-04, v0.2.3 is installed and running on Mac (`/Applications/ClipLingo.app`), OMEN and ROG (`%LOCALAPPDATA%\Programs\ClipLingo`). Settings preserved: Mac/OMEN Alt+KeyQ, ROG default Alt+Shift+T; Yandex and auto→zh unchanged. Windows processes verified in interactive Session 1.
 - Not yet verified: physical ⌥⇧T press on the release build, real DeepL/Google requests (no API key on the dev machine), multi-monitor/mixed DPI placement, outside-click dismissal in a real full-screen app.
 
 # Active Work
 
-- Obtain installation approval for v0.2.3, then update existing Mac/OMEN/ROG installs while preserving settings, keys and shortcuts.
-
 - End-to-end test with a real DeepL or Google key (text + image with actual translations).
-- Native selected-text/empty-selection/clipboard preservation passed on Mac and OMEN (including a Windows custom clipboard format). Direct macOS copy fallback passed separately. The Windows release executable `--translate` also passed both input cases and kept the source HWND foreground. Playwright 4/4 passed on both hosts. Verify the installed release with a physical shortcut, real target apps, and on ROG after deployment.
+- Native selected-text/empty-selection/clipboard preservation passed on Mac and OMEN (including a Windows custom clipboard format). Direct macOS copy fallback passed separately. The Windows release executable `--translate` also passed both input cases and kept the source HWND foreground. Playwright 4/4 passed on both hosts. All three installed releases started successfully; physical shortcut and real target-app acceptance remains to be verified.
 - Test the panel in a full-screen app and across displays with different scale factors.
 - Optional: autostart at login, translation history.
 
@@ -35,7 +33,7 @@ Build a cross-platform desktop translator (ClipLingo) for macOS and Windows. A s
 - Checks: `pnpm build`, `pnpm test:panel` (installed Chrome channel), and `cd src-tauri && cargo fmt --check && cargo test && cargo test -p on-selected-text --lib`. Native foreground capture test instructions are in `docs/design/ui.md`.
 - Local-model tests: `cargo test --lib -- --ignored` (OCR, compose). Visual pipeline check: `CLIPLINGO_SAMPLE=in.png CLIPLINGO_OUT=out.png cargo test --lib -- --ignored ocr_and_compose --nocapture`.
 - Release (macOS): `pnpm tauri build` — signed with the fixed `Local Development Code Signing` identity (`bundle.macOS.signingIdentity`); verify with `codesign -d -r- <app>` (must contain `certificate leaf`).
-- Windows: build on OMEN (`pnpm tauri build --bundles nsis`, ~15 min cold). The NSIS installer defaults to `%LOCALAPPDATA%\ClipLingo`, which violates the layout spec; always install with `/S /D=%LOCALAPPDATA%\Programs\ClipLingo` (`/D` last, unquoted). OMEN and ROG have 0.2.2 installed there.
+- Windows: build on OMEN (`pnpm tauri build --bundles nsis`, ~15 min cold). The NSIS installer defaults to `%LOCALAPPDATA%\ClipLingo`, which violates the layout spec; always install with `/S /D=%LOCALAPPDATA%\Programs\ClipLingo` (`/D` last, unquoted). OMEN and ROG have 0.2.3 installed there.
 
 # Durable Lessons
 
