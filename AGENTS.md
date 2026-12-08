@@ -6,6 +6,7 @@ Build a cross-platform desktop translator (ClipLingo) for macOS and Windows. A s
 
 - Source version 0.2.4, Tauri 2 + React 19 + TypeScript, Rust core. Repo: `AlexbeatsZ/clip-translator` (public, verified 2026-12-08).
 - Windows 0.2.4 fixes floating-panel dismissal: native `SetWindowPos` show/hide are paired so Tao's stale visibility cache cannot skip hiding. A real-HWND regression reproduced the old failure and passes with the fix, including reopen, pinned close, repeated hide and foreground preservation. OMEN Playwright 5/5, app tests 9 (+3 in the native-input target), selection tests 23 passed. macOS behavior is unchanged; the new native regression is Windows-only.
+- Release v0.2.4 is published with the Windows x64 NSIS asset (34,279,613 bytes). On 2026-12-08 OMEN and ROG upgraded from 0.2.3 to 0.2.4 and run in interactive Session 1. OMEN settings were byte-for-byte unchanged; ROG settings retain their 2026-11-27 write time and Yandex/auto→zh/default shortcut. OMEN installed-app × dismissal passed both unpinned and pinned, including reopening. ROG UI clicks were not tested; Mac stays at the previously deployed 0.2.3.
 - Implemented and verified on macOS (Apple Silicon, Xcode 26):
   - Menu-bar app (tray menu: 翻译 / 设置 / 退出), single instance, first run opens settings.
   - Global shortcut (default ⌥⇧T) → selection (AX, clipboard-preserving fallback) → clipboard image → clipboard text.
@@ -21,7 +22,6 @@ Build a cross-platform desktop translator (ClipLingo) for macOS and Windows. A s
 
 # Active Work
 
-- Windows 0.2.4 NSIS built on OMEN. User authorized deployment to OMEN and ROG on 2026-12-08; publish and upgrade both while preserving settings. OMEN installed executable is still 0.2.3 before deployment; Mac is outside this hotfix deployment.
 - End-to-end test with a real DeepL or Google key (text + image with actual translations).
 - Native selected-text/empty-selection/clipboard preservation passed on Mac and OMEN (including a Windows custom clipboard format). Direct macOS copy fallback passed separately. The Windows release executable `--translate` also passed both input cases and kept the source HWND foreground. Playwright 4/4 passed on both hosts. All three installed releases started successfully; physical shortcut and real target-app acceptance remains to be verified.
 - Test the panel in a full-screen app and across displays with different scale factors.
