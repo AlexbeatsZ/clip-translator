@@ -1,6 +1,6 @@
 [package]
 name = "clip-translator"
-version = "0.2.3"
+version = "0.2.4"
 description = "A cross-platform clipboard-first desktop translator"
 authors = ["ClipLingo contributors"]
 edition = "2024"

@@ -40,7 +40,7 @@ This keeps the shared product logic in one codebase while allowing native handli
 
 - Query selected text through UI Automation TextPattern where supported.
 - Use a clipboard-preserving copy fallback for applications that do not expose selection through UI Automation.
-- Present results with native `SetWindowPos(SWP_NOACTIVATE | SWP_SHOWWINDOW)` in a topmost tool window, keeping the source app active when the panel opens or updates; it hides on focus loss (after the user has clicked into it) unless pinned.
+- Present results with native `SetWindowPos(SWP_NOACTIVATE | SWP_SHOWWINDOW)` in a topmost tool window, keeping the source app active when the panel opens or updates. Hide with the paired `SWP_NOACTIVATE | SWP_HIDEWINDOW` path for the close button, Esc and focus loss (unless pinned). Do not mix native show with Tauri/Tao hide: native show bypasses Tao's cached `VISIBLE` flag, so its hide can skip the OS call because the cached flag is already false.
 
 ## OCR strategy
 

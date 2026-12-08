@@ -4,7 +4,8 @@ Build a cross-platform desktop translator (ClipLingo) for macOS and Windows. A s
 
 # Current State
 
-- Source version 0.2.3, Tauri 2 + React 19 + TypeScript, Rust core. Repo: `AlexbeatsZ/clip-translator` (private).
+- Source version 0.2.4, Tauri 2 + React 19 + TypeScript, Rust core. Repo: `AlexbeatsZ/clip-translator` (public, verified 2026-12-08).
+- Windows 0.2.4 fixes floating-panel dismissal: native `SetWindowPos` show/hide are paired so Tao's stale visibility cache cannot skip hiding. A real-HWND regression reproduced the old failure and passes with the fix, including reopen, pinned close, repeated hide and foreground preservation. OMEN Playwright 5/5, app tests 9 (+3 in the native-input target), selection tests 23 passed. macOS behavior is unchanged; the new native regression is Windows-only.
 - Implemented and verified on macOS (Apple Silicon, Xcode 26):
   - Menu-bar app (tray menu: 翻译 / 设置 / 退出), single instance, first run opens settings.
   - Global shortcut (default ⌥⇧T) → selection (AX, clipboard-preserving fallback) → clipboard image → clipboard text.
@@ -20,6 +21,7 @@ Build a cross-platform desktop translator (ClipLingo) for macOS and Windows. A s
 
 # Active Work
 
+- Windows 0.2.4 NSIS built on OMEN. User authorized deployment to OMEN and ROG on 2026-12-08; publish and upgrade both while preserving settings. OMEN installed executable is still 0.2.3 before deployment; Mac is outside this hotfix deployment.
 - End-to-end test with a real DeepL or Google key (text + image with actual translations).
 - Native selected-text/empty-selection/clipboard preservation passed on Mac and OMEN (including a Windows custom clipboard format). Direct macOS copy fallback passed separately. The Windows release executable `--translate` also passed both input cases and kept the source HWND foreground. Playwright 4/4 passed on both hosts. All three installed releases started successfully; physical shortcut and real target-app acceptance remains to be verified.
 - Test the panel in a full-screen app and across displays with different scale factors.
@@ -41,6 +43,7 @@ Build a cross-platform desktop translator (ClipLingo) for macOS and Windows. A s
 - The macOS result panel must stay a non-activating panel on the active full-screen Space. Test in a real full-screen app.
 - `on-selected-text` is vendored and patched (`src-tauri/vendor/`) because `appkit-nsworkspace-bindings` (bindgen 0.68) segfaults on the Xcode 26 SDK. Setting `LIBCLANG_PATH` does not help.
 - Every Tauri window that calls `listen`/window APIs must be listed in `src-tauri/capabilities/default.json`; the old panel was missing and silently never received results.
+- Windows native visibility operations bypass Tao's cached `VISIBLE` flag. Pair native show with native hide; mixing native show and Tauri hide can leave the actual HWND visible while internal state says hidden.
 - WKWebView does not paint occluded windows, so `screencapture -l` of a background Tauri window is blank even when the UI rendered. Bring it forward (e.g. launch the binary again; single-instance focuses it) before capturing.
 - The dev binary has no bundle id, so computer-use cannot target it; list its windows with `CGWindowListCopyWindowInfo` and capture with `screencapture -l <id>`.
 - Release links ONNX Runtime's prebuilt static lib, which needs compiler-rt (`___isPlatformVersionAtLeast`); `src-tauri/build.rs` links `libclang_rt.osx.a` from `xcrun clang --print-resource-dir`. Debug builds hid this.

@@ -163,27 +163,9 @@ pub fn show_result_panel<R: Runtime>(app: &AppHandle<R>, reposition: bool) -> Re
 
     #[cfg(target_os = "windows")]
     {
-        use windows::Win32::{
-            Foundation::HWND,
-            UI::WindowsAndMessaging::{
-                HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetWindowPos,
-            },
-        };
-        let hwnd = window.hwnd().map_err(|error| error.to_string())?;
         // Keep the source app active, including when a second shortcut is pressed
         // while the result panel is already visible.
-        unsafe {
-            SetWindowPos(
-                HWND(hwnd.0 as _),
-                HWND_TOPMOST,
-                0,
-                0,
-                0,
-                0,
-                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
-            )
-        }
-        .map_err(|error| format!("显示翻译浮窗失败：{error}"))?;
+        set_windows_panel_visible(&window, true)?;
     }
 
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
@@ -211,13 +193,52 @@ pub fn hide_result_panel<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
             .map_err(|error| format!("无法在主线程隐藏翻译浮窗：{error}"))?;
     }
 
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(target_os = "windows")]
+    {
+        // Native show bypasses Tao's cached VISIBLE flag. Its hide() sees no flag
+        // change and is a no-op, so pair native show with native hide as well.
+        set_windows_panel_visible(&panel_window(app)?, false)?;
+    }
+
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
         panel_window(app)?
             .hide()
             .map_err(|error| format!("隐藏翻译浮窗失败：{error}"))?;
     }
     Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn set_windows_panel_visible<R: Runtime>(
+    window: &WebviewWindow<R>,
+    visible: bool,
+) -> Result<(), String> {
+    use windows::Win32::{
+        Foundation::HWND,
+        UI::WindowsAndMessaging::{
+            HWND_TOPMOST, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+            SetWindowPos,
+        },
+    };
+    let hwnd = window.hwnd().map_err(|error| error.to_string())?;
+    let visibility = if visible {
+        SWP_SHOWWINDOW
+    } else {
+        SWP_HIDEWINDOW
+    };
+    unsafe {
+        SetWindowPos(
+            HWND(hwnd.0 as _),
+            HWND_TOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | visibility,
+        )
+    }
+    .map_err(|error| format!("设置翻译浮窗可见性失败：{error}"))
 }
 
 /// Resizes the panel to the content size reported by the web view, keeping the top-left

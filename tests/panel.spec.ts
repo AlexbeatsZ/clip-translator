@@ -5,6 +5,28 @@ async function openPanel(page: import("@playwright/test").Page, scenario = "text
   await expect(page.getByRole("textbox", { name: "原文", exact: true })).toBeVisible();
 }
 
+test("close icon and Escape dismiss the panel even when pinned", async ({ page }) => {
+  await openPanel(page);
+  await page.evaluate(async () => {
+    const ipcPath = "/src/lib/ipc.ts";
+    const { api } = await import(/* @vite-ignore */ ipcPath);
+    let dismissed = 0;
+    api.dismissResult = async () => {
+      document.documentElement.dataset.dismissed = String(++dismissed);
+    };
+  });
+  const pin = page.getByRole("button", { name: "固定浮窗", exact: true });
+  await pin.click();
+  await expect(pin).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "关闭", exact: true }).locator("svg").click();
+  await expect(page.locator("html")).toHaveAttribute("data-dismissed", "1");
+  await expect(pin).toHaveAttribute("aria-pressed", "false");
+  await pin.click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("html")).toHaveAttribute("data-dismissed", "2");
+  await expect(pin).toHaveAttribute("aria-pressed", "false");
+});
+
 test("edited original uses the same type/color as the result and translates the draft", async ({ page }) => {
   await openPanel(page);
   const source = page.getByRole("textbox", { name: "原文", exact: true });
